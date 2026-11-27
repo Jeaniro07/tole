@@ -191,7 +191,6 @@ impl Menus {
         client: &mut compositor_toolkit::Client,
         toplevel: compositor_toolkit::ObjectId,
     ) -> Option<Self> {
-        use compositor_toolkit::Value;
         use compositor_toolkit::protocol::appmenu::{
             self as protocol, xaqu_appmenu_manager_v1 as manager,
         };
@@ -203,7 +202,10 @@ impl Menus {
             .request(
                 bound,
                 manager::request::GET_MENU,
-                &[Value::NewId(made), Value::Object(toplevel)],
+                &[
+                    compositor_toolkit::Value::NewId(made),
+                    compositor_toolkit::Value::Object(toplevel),
+                ],
             )
             .ok()?;
         Some(Self { object: made })
@@ -240,13 +242,12 @@ impl Menus {
         client: &mut compositor_toolkit::Client,
         tree: &Tree,
     ) -> Result<(), compositor_toolkit::Error> {
-        use compositor_toolkit::Value;
         use compositor_toolkit::protocol::appmenu::xaqu_appmenu_v1 as wire;
         for menu in &tree.menus {
             client.request(
                 self.object,
                 wire::request::ADD_MENU,
-                &[Value::Str(Some(menu.label.clone()))],
+                &[compositor_toolkit::Value::Str(Some(menu.label.clone()))],
             )?;
             for entry in &menu.entries {
                 match entry {
@@ -255,10 +256,10 @@ impl Menus {
                             self.object,
                             wire::request::ADD_ITEM,
                             &[
-                                Value::Uint(item.id),
-                                Value::Str(Some(item.label.clone())),
-                                Value::Str(Some(item.keys.clone())),
-                                Value::Uint(item.flags()),
+                                compositor_toolkit::Value::Uint(item.id),
+                                compositor_toolkit::Value::Str(Some(item.label.clone())),
+                                compositor_toolkit::Value::Str(Some(item.keys.clone())),
+                                compositor_toolkit::Value::Uint(item.flags()),
                             ],
                         )?;
                     }
