@@ -25,7 +25,6 @@ use compositor_toolkit::{
 };
 
 use crate::Frame;
-use crate::appmenu::{Menus, Tree};
 use crate::item::Common;
 use crate::ui::Ui;
 use crate::value::Color;
@@ -143,7 +142,7 @@ pub struct Window {
     /// The desktop's clipboard, when the compositor offers one.
     clipboard: Option<Clipboard>,
     /// The window's own menus, when the compositor offers them.
-    menus: Option<Menus>,
+    menus: Option<crate::appmenu::Menus>,
     /// The menu items picked, until the program takes them.
     picks: Vec<u32>,
     /// The edge the pointer is over, as `xdg_toplevel.resize_edge`; 0
@@ -414,7 +413,7 @@ impl Window {
         // The menus of a toplevel: a bar has none.
         let toplevel = client.toplevel_object(surface);
         let menus = match toplevel {
-            Some(toplevel) => Menus::bind(&mut client, toplevel),
+            Some(toplevel) => crate::appmenu::Menus::bind(&mut client, toplevel),
             None => None,
         };
         Ok(Window {
@@ -522,7 +521,7 @@ impl Window {
     ///
     /// The compositor offers no `xaqu_appmenu_manager_v1`, or refused the
     /// tree.
-    pub fn set_menu(&mut self, tree: &Tree) -> Result<(), Error> {
+    pub fn set_menu(&mut self, tree: &crate::appmenu::Tree) -> Result<(), Error> {
         let Some(menus) = self.menus.as_mut() else {
             return Err(Error::Missing("xaqu_appmenu_manager_v1"));
         };
