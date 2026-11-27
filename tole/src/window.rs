@@ -38,7 +38,7 @@ const BUTTON_LEFT: u32 = 0x110;
 pub struct WindowOptions {
     /// Its title.
     pub title: String,
-    /// Its `app_id`: its `.desktop` file's name without its suffix.
+    /// Its `app_id`: the `.desktop` file's name without its suffix.
     pub app_id: String,
     /// The size asked for, in logical pixels, while the compositor lets
     /// the window choose.
@@ -89,7 +89,7 @@ fn edge_at(x: f32, y: f32, size: (u32, u32)) -> (u32, CursorShape) {
     let bottom = y >= h - EDGE;
     let left = x < EDGE;
     let right = x >= w - EDGE;
-    match (top, left, bottom, right) {
+    match (top, bottom, left, right) {
         (true, _, true, _) => (5, CursorShape::Other(29)),
         (true, _, _, true) => (9, CursorShape::Other(28)),
         (_, true, true, _) => (6, CursorShape::Other(28)),
