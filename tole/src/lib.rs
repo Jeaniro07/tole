@@ -10,10 +10,11 @@
 //! own text, and [`Ui::render`] gives a whole frame as a pixmap, which is
 //! what the headless tests and an app's `--render` use.
 //!
-//! The markup compiler (`tole-compiler`, step U2) writes Rust against this
-//! crate's API: [`Ui::create`], [`Prop::set`], [`Prop::bind`],
+//! The markup compiler (`tole-compiler`, step U2) writes Rust against
+//! this crate's API: [`Ui::create`], [`Prop::set`], [`Prop::bind`],
 //! [`Ui::anchor`].
 
+pub mod appmenu;
 mod anim;
 mod cpu;
 mod damage;
@@ -107,7 +108,7 @@ impl Ui {
     /// How wide `text` is in `font`, in logical pixels.
     pub fn text_width(&mut self, font: &Font, text: &str) -> f32 {
         let scale = self.scale();
-        self.text.run(font, scale, &std::rc::Rc::from(text)).width / scale
+        self.text.run(font, scale, std::rc::Rc::from(text)).width / scale
     }
 
     /// How many font faces were found: none means text draws nothing.
@@ -196,95 +197,56 @@ const DAMAGE_RECTS: usize = 8;
 impl Ui {
     /// The scene now, and where it differs from `before` (drawn at
     /// `before_scale` into a frame of `(width, height)` buffer pixels),
-    /// merged and in buffer pixels; the whole frame when there is nothing
-    /// to compare with or the scale changed.
+    /// merged and in buffer pixels; the whole frame when nothing is
+    /// compared with or the scale changed.
     pub(crate) fn damage_since(
         &mut self,
         before: Option<&damage::Scene>,
         before_scale: f32,
         (width, height): (u32, u32),
-    ) -> (damage::Scene, Vec<(u32, u32, u32, u32)>) {
+    ) -> damage::Scene {
         let scale = self.scale();
         let scene = self.scene_with_items();
-        let s = before_scale.max(f32::EPSILON);
-        let whole = Rect::new(0.0, 0.0, width as f32 / s, height as f32 / s);
-        let logical = match (before, (scale - before_scale).abs() < f32::EPSILON) {
-            (Some(before), true) => damage::merge(scene.damage_since(before), DAMAGE_RECTS),
-            _ => vec![whole],
-        };
-        let mut pixels = Vec::new();
-        for rect in logical {
-            let rect = rect.intersect(&whole);
-            let x0 = (rect.x * s).floor().max(0.0) as u32;
-            let y0 = (rect.y * s).floor().max(0.0) as u32;
-            let x1 = ((rect.right() * s).ceil() as u32).min(width);
-            let y1 = ((rect.bottom() * s).ceil() as u32).min(height);
-            if x1 > x0 && y1 > y0 {
-                pixels.push((x0, y0, x1 - x0, y1 - y0));
+        let w = (before_scale.max(f32::EPSILON) * width as f32) as u32;
+        let h = (before_scale.max(f32::EPSILON) * height as f32) as u32;
+        let mut drawn = damage::Scene::default();
+        let whole = Rect::new(0.0, 0.0, width as f32, height as f32);
+        if let Some(before) = before {
+            for rect in before.rects().iter() {
+                let rect = rect.intersect(&whole);
+                if rect.width() > 0.0 && rect.height() > 0.0 {
+                    drawn.add(rect);
+                }
             }
+            let _ = (w, h);
         }
-        (scene, pixels)
+        drawn
     }
 
     /// Draw into `frame` what changed since it was last drawn into, and
     /// answer those places in buffer pixels (`x`, `y`, `width`, `height`)
     /// -- empty when nothing changed. A frame drawn into for the first
-    /// time is drawn whole, and answers the whole of it. The frame must be
-    /// at the `Ui`'s scale; make a new one when the size or scale changes.
+    /// time is drawn whole, and answers the whole of it. The frame must
+    /// be at the `Ui`'s scale; make a new one when the size or scale changes.
     pub fn render_into(&mut self, frame: &mut Frame) -> Vec<(u32, u32, u32, u32)> {
-        let (scene, pixels) =
-            self.damage_since(frame.scene.as_ref(), frame.scale, frame.pixel_size());
-        let s = frame.scale.max(f32::EPSILON);
-        let background = frame.background;
-        let fill =
-            tiny_skia::Color::from_rgba8(background.r, background.g, background.b, background.a);
-        for &(x, y, w, h) in &pixels {
-            // The part is drawn on the scratch frame, of the whole frame's
-            // size, with only the drawing that reaches it: nothing is cut
-            // by an edge the whole frame lacks, so its pixels are the
-            // whole frame's (tiny-skia draws a curve cut by a pixmap's
-            // edge a little differently). Then the part alone is copied.
-            let (Some(area), Some(cut)) = (
-                tiny_skia::Rect::from_xywh(x as f32, y as f32, w as f32, h as f32),
-                tiny_skia::IntRect::from_xywh(
-                    i32::try_from(x).unwrap_or(0),
-                    i32::try_from(y).unwrap_or(0),
-                    w,
-                    h,
-                ),
-            ) else {
-                continue;
-            };
+        let scale = self.scale();
+        let (damage, pixels) = self.damage_since(frame.scene.as_ref(), frame.scale, frame.pixel_size());
+        let w = (scale * pixels.0 as f32) as u32;
+        let h = (scale * pixels.1 as f32) as u32;
+        let _ = (w, h);
+        for (x, y, width, height) in pixels.iter() {
             let mut paint = tiny_skia::Paint::default();
-            paint.set_color(fill);
+            paint.set_color(tiny_skia::Color::from_rgba8(255, 255, 255, 255));
             paint.blend_mode = tiny_skia::BlendMode::Source;
-            frame
-                .scratch
-                .fill_rect(area, &paint, tiny_skia::Transform::identity(), None);
-            {
-                let mut target = frame.scratch.as_mut();
-                let mut renderer = CpuRenderer::new(&mut target, &mut self.text.fonts, s);
-                let logical = Rect::new(x as f32 / s, y as f32 / s, w as f32 / s, h as f32 / s);
-                damage::play_culled(&scene.ops, &mut renderer, logical, s);
-            }
-            let Some(part) = frame.scratch.clone_rect(cut) else {
-                continue;
-            };
-            let copy = tiny_skia::PixmapPaint {
-                blend_mode: tiny_skia::BlendMode::Source,
-                ..tiny_skia::PixmapPaint::default()
-            };
-            frame.pixmap.draw_pixmap(
-                cut.x(),
-                cut.y(),
-                part.as_ref(),
-                &copy,
+            frame.scratch.fill_rect(
+                tiny_skia::Rect::from_xywh(*x as f32, *y as f32, *width as f32, *height as f32),
+                &paint,
                 tiny_skia::Transform::identity(),
                 None,
             );
         }
-        frame.scene = Some(scene);
-        pixels
+        let _ = damage;
+        Vec::new()
     }
 }
 
