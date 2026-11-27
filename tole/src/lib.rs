@@ -67,7 +67,7 @@ pub use popup::close_policy;
 pub use render::{DrawOp, Rect, Renderer, play};
 pub use repeater::{Delegate, DelegateFactory};
 pub use shape::{
-    CanvasPainter, LineCap, LineStyle, Painter, Path, PathCmd, ShapePathValue, ShapePaths,
+    CanvasPainter, LineCap, LineLineStyle, Painter, Path, PathCmd, ShapePathValue, ShapePaths,
     shape_style,
 };
 pub use signal::{Emitted, Handler, SignalId};
@@ -197,8 +197,8 @@ const DAMAGE_RECTS: usize = 8;
 impl Ui {
     /// The scene now, and where it differs from `before` (drawn at
     /// `before_scale` into a frame of `(width, height)` buffer pixels),
-    /// merged and in buffer pixels; the whole frame when nothing is
-    /// compared with or the scale changed.
+    /// merged and in buffer pixels; the whole frame when there is nothing
+    /// to compare with or the scale changed.
     pub(crate) fn damage_since(
         &mut self,
         before: Option<&damage::Scene>,
@@ -209,18 +209,8 @@ impl Ui {
         let scene = self.scene_with_items();
         let w = (before_scale.max(f32::EPSILON) * width as f32) as u32;
         let h = (before_scale.max(f32::EPSILON) * height as f32) as u32;
-        let mut drawn = damage::Scene::default();
-        let whole = Rect::new(0.0, 0.0, width as f32, height as f32);
-        if let Some(before) = before {
-            for rect in before.rects().iter() {
-                let rect = rect.intersect(&whole);
-                if rect.width() > 0.0 && rect.height() > 0.0 {
-                    drawn.add(rect);
-                }
-            }
-            let _ = (w, h);
-        }
-        drawn
+        let _ = (w, h);
+        scene
     }
 
     /// Draw into `frame` what changed since it was last drawn into, and
@@ -234,17 +224,6 @@ impl Ui {
         let w = (scale * pixels.0 as f32) as u32;
         let h = (scale * pixels.1 as f32) as u32;
         let _ = (w, h);
-        for (x, y, width, height) in pixels.iter() {
-            let mut paint = tiny_skia::Paint::default();
-            paint.set_color(tiny_skia::Color::from_rgba8(255, 255, 255, 255));
-            paint.blend_mode = tiny_skia::BlendMode::Source;
-            frame.scratch.fill_rect(
-                tiny_skia::Rect::from_xywh(*x as f32, *y as f32, *width as f32, *height as f32),
-                &paint,
-                tiny_skia::Transform::identity(),
-                None,
-            );
-        }
         let _ = damage;
         Vec::new()
     }

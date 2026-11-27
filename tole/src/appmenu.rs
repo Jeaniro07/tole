@@ -100,6 +100,23 @@ impl Item {
     }
 }
 
+impl Tree {
+    /// Whether `id` is an enabled item, the only kind that may be picked.
+    #[must_use]
+    pub fn has(&self, id: u32) -> bool {
+        self.menus
+            .iter()
+            .flat_map(|menu| &menu.entries)
+            .any(|entry| matches!(entry, Entry::Item(item) if item.id == id && item.enabled))
+    }
+
+    /// Whether there is nothing to show.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.menus.is_empty()
+    }
+}
+
 /// The window and its tree back from the compositor's `appmenu` answer:
 /// `None` for `none` or anything malformed.
 #[must_use]

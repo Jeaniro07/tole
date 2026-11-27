@@ -25,6 +25,7 @@ use compositor_toolkit::{
 };
 
 use crate::Frame;
+use crate::appmenu::{Menus, Tree};
 use crate::item::Common;
 use crate::ui::Ui;
 use crate::value::Color;
@@ -37,7 +38,7 @@ const BUTTON_LEFT: u32 = 0x110;
 pub struct WindowOptions {
     /// Its title.
     pub title: String,
-    /// Its `app_id`: the `.desktop` file's name without its suffix.
+    /// Its `app_id`: its `.desktop` file's name without its suffix.
     pub app_id: String,
     /// The size asked for, in logical pixels, while the compositor lets
     /// the window choose.
@@ -88,7 +89,7 @@ fn edge_at(x: f32, y: f32, size: (u32, u32)) -> (u32, CursorShape) {
     let bottom = y >= h - EDGE;
     let left = x < EDGE;
     let right = x >= w - EDGE;
-    match (top, bottom, left, right) {
+    match (top, left, bottom, right) {
         (true, _, true, _) => (5, CursorShape::Other(29)),
         (true, _, _, true) => (9, CursorShape::Other(28)),
         (_, true, true, _) => (6, CursorShape::Other(28)),
@@ -141,6 +142,10 @@ pub struct Window {
     opened: std::time::Instant,
     /// The desktop's clipboard, when the compositor offers one.
     clipboard: Option<Clipboard>,
+    /// The window's own menus, when the compositor offers them.
+    menus: Option<Menus>,
+    /// The menu items picked, until the program takes them.
+    picks: Vec<u32>,
     /// The edge the pointer is over, as `xdg_toplevel.resize_edge`; 0
     /// none.
     edge: u32,
@@ -406,12 +411,20 @@ impl Window {
         } else {
             None
         };
+        // The menus of a toplevel: a bar has none.
+        let toplevel = client.toplevel_object(surface);
+        let menus = match toplevel {
+            Some(toplevel) => Menus::bind(&mut client, toplevel),
+            None => None,
+        };
         Ok(Window {
             #[cfg(feature = "gpu")]
             presenter: None,
             #[cfg(feature = "gpu")]
             starting: None,
             deferred: Vec::new(),
+            picks: Vec::new(),
+            menus,
             clipboard,
             client,
             surface,
@@ -499,6 +512,28 @@ impl Window {
     #[must_use]
     pub fn size(&self) -> Option<(u32, u32)> {
         self.size
+    }
+
+    /// The window's own menus, as the menu bar shows them: the tree is
+    /// handed to the compositor, which draws it above the window. A tree
+    /// that is empty brings the standard menus back.
+    ///
+    /// # Errors
+    ///
+    /// The compositor offers no `xaqu_appmenu_manager_v1`, or refused the
+    /// tree.
+    pub fn set_menu(&mut self, tree: &Tree) -> Result<(), Error> {
+        let Some(menus) = self.menus.as_mut() else {
+            return Err(Error::Missing("xaqu_appmenu_manager_v1"));
+        };
+        menus.set(&mut self.client, tree)
+    }
+
+    /// The menu items picked since the last call, in the order they were
+    /// picked. An empty list when the compositor offers no menus.
+    #[must_use]
+    pub fn take_menu_picks(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.picks)
     }
 
     /// Draw what the program changed in `ui` since the last dispatch,
@@ -626,6 +661,20 @@ impl Window {
                 }
                 Event::Pointer(pointer) => self.pointer(ui, pointer, &mut rest),
                 Event::Keyboard(keyboard) => self.keyboard(ui, keyboard, &mut rest),
+                Event::Object {
+                    object,
+                    opcode,
+                    ref args,
+                    ..
+                } if self.menus.as_ref().is_some_and(|menus| menus.owns(object)) => {
+                    if let Some(id) = self
+                        .menus
+                        .as_ref()
+                        .and_then(|menus| menus.picked(object, opcode, args))
+                    {
+                        self.picks.push(id);
+                    }
+                }
                 #[cfg(feature = "gpu")]
                 Event::Object { object, opcode, .. }
                     if self
